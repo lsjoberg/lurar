@@ -31,7 +31,7 @@ jobs:
           # GITHUB_TOKEN on dry runs where the PAT may not be set.
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
 
-      - name: Select Xcode 16.2
+      - name: Select Xcode 16
         uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: "^16.2"
