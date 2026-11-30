@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.2](https://github.com/lsjoberg/lurar/compare/v0.11.1...v0.11.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* tap multichannel outputs unmixed to avoid the stereo-downmix level drop ([826d2fe](https://github.com/lsjoberg/lurar/commit/826d2fe94a28da2e2c8490c2fdc75af611156b91)), closes [#159](https://github.com/lsjoberg/lurar/issues/159)
+
 ## [0.11.1](https://github.com/lsjoberg/lurar/compare/v0.11.0...v0.11.1) (2026-09-11)
 
 
