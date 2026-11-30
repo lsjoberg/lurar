@@ -84,7 +84,48 @@ if [[ -n "${CF_API_TOKEN:-}" && -n "${CF_ACCOUNT_ID:-}" && -n "${CF_D1_DATABASE_
     fi
 fi
 
-[[ -f "$SUMMARY" ]] || echo 'snapshot_date,total_downloads,new_install_downloads,update_downloads,latest_tag,latest_new_install_downloads,update_checks_7d,active_installs_est' > "$SUMMARY"
-echo "$DATE,$total,$new_installs,$updates,$latest_tag,$latest_new_installs,$update_checks_7d,$active_installs_est" >> "$SUMMARY"
+# --- Optional: website visits from Cloudflare zone analytics ---
+# Daily page views (HTML responses) for lurar.app — Cloudflare's own aggregate,
+# no tracking script on the site. Kept per day in visits.csv (merged, so re-runs
+# just refresh recent days) and folded into the summary as a trailing-7-day sum.
+# Needs CF_API_TOKEN with Zone > Analytics > Read plus CF_ZONE_ID; blank otherwise.
+VISITS="$OUT_DIR/visits.csv"
+site_page_views_7d=""
+if [[ -n "${CF_API_TOKEN:-}" && -n "${CF_ZONE_ID:-}" ]]; then
+    # First run backfills as far as the API allows; later runs refresh 14 days.
+    if [[ -s "$VISITS" ]]; then since_days=14; else since_days=180; fi
+    since="$(date -u -d "-${since_days} day" +%Y-%m-%d)"
+    cf_gql='query($z:String!,$s:Date!){viewer{zones(filter:{zoneTag:$z}){httpRequests1dGroups(limit:400,filter:{date_geq:$s},orderBy:[date_ASC]){dimensions{date} sum{pageViews}}}}}'
+    cf_resp="$(curl -fsS https://api.cloudflare.com/client/v4/graphql \
+        -H "Authorization: Bearer ${CF_API_TOKEN}" \
+        -H "Content-Type: application/json" \
+        --data "$(jq -nc --arg q "$cf_gql" --arg z "$CF_ZONE_ID" --arg s "$since" \
+            '{query: $q, variables: {z: $z, s: $s}}')" 2>/dev/null || true)"
+    fresh="$(jq -r '.data.viewer.zones[0].httpRequests1dGroups[]?
+        | [.dimensions.date, .sum.pageViews] | @csv' <<<"${cf_resp:-}" 2>/dev/null | tr -d '"' || true)"
+    if [[ -n "$fresh" ]]; then
+        # Merge: fresh rows replace any existing rows for the same date.
+        { [[ -s "$VISITS" ]] && tail -n +2 "$VISITS"; echo "$fresh"; } \
+            | awk -F, '{row[$1]=$0} END {for (d in row) print row[d]}' | sort \
+            | { echo 'date,page_views'; cat; } > "$VISITS.tmp"
+        mv "$VISITS.tmp" "$VISITS"
+        # Trailing 7 complete days (today is partial).
+        from="$(date -u -d '-7 day' +%Y-%m-%d)"
+        site_page_views_7d="$(awk -F, -v f="$from" -v t="$DATE" \
+            'NR>1 && $1>=f && $1<t {s+=$2} END {print s+0}' "$VISITS")"
+    else
+        echo "==> Cloudflare visits query returned no rows; leaving it blank" >&2
+    fi
+fi
 
-echo "==> $DATE: $total total downloads ($new_installs new installs, $updates updates); latest $latest_tag at $latest_new_installs; update checks (7d): ${update_checks_7d:-n/a}"
+SUMMARY_HEADER='snapshot_date,total_downloads,new_install_downloads,update_downloads,latest_tag,latest_new_install_downloads,update_checks_7d,active_installs_est,site_page_views_7d'
+if [[ ! -f "$SUMMARY" ]]; then
+    echo "$SUMMARY_HEADER" > "$SUMMARY"
+elif [[ "$(head -n1 "$SUMMARY")" != "$SUMMARY_HEADER" ]]; then
+    # Older file without the visits column: extend the header, pad old rows.
+    { echo "$SUMMARY_HEADER"; tail -n +2 "$SUMMARY" | sed 's/$/,/'; } > "$SUMMARY.tmp"
+    mv "$SUMMARY.tmp" "$SUMMARY"
+fi
+echo "$DATE,$total,$new_installs,$updates,$latest_tag,$latest_new_installs,$update_checks_7d,$active_installs_est,$site_page_views_7d" >> "$SUMMARY"
+
+echo "==> $DATE: $total total downloads ($new_installs new installs, $updates updates); latest $latest_tag at $latest_new_installs; update checks (7d): ${update_checks_7d:-n/a}; site page views (7d): ${site_page_views_7d:-n/a}"
