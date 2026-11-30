@@ -18,6 +18,7 @@ release pipeline and never triggers CI, Pages, or release-please.
 
 - **Summary (at a glance):** <https://github.com/lsjoberg/lurar/blob/metrics/summary.csv>
 - **Full detail (per asset):** <https://github.com/lsjoberg/lurar/blob/metrics/downloads.csv>
+- **Website visits (per day):** <https://github.com/lsjoberg/lurar/blob/metrics/visits.csv>
 
 ## Reading the numbers
 
@@ -40,6 +41,7 @@ Each release ships two DMGs that mean different things:
 | `latest_new_install_downloads` | new-install downloads of the latest release so far |
 | `update_checks_7d` | appcast hits in the trailing 7 days (active-install heartbeat) |
 | `active_installs_est` | `update_checks_7d / 7` — rough daily-active installs |
+| `site_page_views_7d` | lurar.app page views in the 7 days before the snapshot (Cloudflare zone analytics) |
 
 The last two columns are **optional** and come from the Cloudflare appcast
 counter (see below). They stay blank until it's deployed and the secrets are
@@ -66,6 +68,21 @@ the aggregate counts from D1:
 
 The query is a read-only `SELECT SUM(hits)` over the last 7 days — no per-user
 data leaves Cloudflare, and if the call fails the columns just stay blank.
+
+## Website visits (optional)
+
+With a `CF_ZONE_ID` secret (the zone id for `lurar.app`, on the zone's Overview
+page in Cloudflare) and `CF_API_TOKEN` also scoped to **Zone › Analytics ›
+Read**, each run reads daily page views from Cloudflare's GraphQL Analytics API
+(`httpRequests1dGroups.sum.pageViews`) into `visits.csv` (`date,page_views`) and
+adds the trailing 7-day sum to `summary.csv`. The first run backfills about six
+months; later runs refresh the last 14 days. Nothing is added to the site:
+these are Cloudflare's own aggregate counters.
+
+Page views are HTML responses, so some bots are included. The `uniques` metric
+is deliberately not used: installed apps fetching `/appcast.xml` are counted as
+unique visitors too, which would inflate it by roughly the active-install count.
+Divide `new_install_downloads` growth by page views for a visit → install rate.
 
 ## Caveats
 
