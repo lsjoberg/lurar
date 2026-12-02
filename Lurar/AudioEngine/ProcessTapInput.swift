@@ -37,6 +37,12 @@ final class ProcessTapInput {
     /// so an output device that also has inputs (any audio interface) contributes
     /// its own line/mic streams first. Those must be skipped.
     private var tapBufferStartIndex: Int = 0
+
+    /// Which of the tap's channels carry left and right. Always 0/1 for a stereo
+    /// mixdown tap. For a device-stream tap (multichannel output, see `prepare`)
+    /// these are the device's preferred stereo pair within that stream.
+    private var leftChannel: Int = 0
+    private var rightChannel: Int = 1
     private var frameHandler: FrameHandler?
 
     /// Per-channel scratch used to deinterleave the tap's interleaved buffer for the
@@ -91,8 +97,38 @@ final class ProcessTapInput {
         }
         log.info("Tap targets: count=\(targets.count) excludedByUser=\(excludedCount)")
 
+        let mainSubDevice = try Self.systemDefaultOutput()
+        let mainSubDeviceUID = mainSubDevice.uid
+
+        // A stereo mixdown tap downmixes each process's output from the device's
+        // full channel layout. On a multichannel interface (e.g. UA Apollo, which
+        // exposes Monitor, Line, Headphone and virtual outputs as one wide stream)
+        // apps only feed the preferred stereo pair, and the downmix spreads and
+        // scales all channels into two — audibly ~15 dB quieter than the
+        // original (issue #159). For those devices tap the device's output stream
+        // unmixed instead and pick the preferred stereo pair ourselves, so the
+        // samples come through at the level the app rendered them.
         let tapUUID = UUID()
-        let description = CATapDescription(stereoMixdownOfProcesses: targets)
+        let description: CATapDescription
+        let streamChannels = Self.outputStreamChannelCounts(of: mainSubDevice.id)
+        if let firstStream = streamChannels.first, firstStream > 2 {
+            description = CATapDescription(processes: targets, deviceUID: mainSubDeviceUID, stream: 0)
+            let pair = Self.preferredStereoChannels(of: mainSubDevice.id)
+            if let pair, pair.left < firstStream, pair.right < firstStream {
+                leftChannel = pair.left
+                rightChannel = pair.right
+            } else {
+                leftChannel = 0
+                rightChannel = 1
+            }
+            log.info("Multichannel output (\(firstStream) ch in stream 0): unmixed device tap, L=\(self.leftChannel) R=\(self.rightChannel)")
+        } else {
+            description = CATapDescription(stereoMixdownOfProcesses: targets)
+            description.isMixdown = true
+            description.isMono = false
+            leftChannel = 0
+            rightChannel = 1
+        }
         description.uuid = tapUUID
         description.name = "Lurar System Tap"
         // .mutedWhenTapped silences source apps' direct output at their device while
@@ -100,8 +136,6 @@ final class ProcessTapInput {
         description.muteBehavior = .mutedWhenTapped
         description.isPrivate = true
         description.isExclusive = false
-        description.isMixdown = true
-        description.isMono = false
 
         var newTapID: AudioObjectID = 0
         let tapStatus = AudioHardwareCreateProcessTap(description, &newTapID)
@@ -116,8 +150,6 @@ final class ProcessTapInput {
         //    - Tap entry references `tapDescription.uuid.uuidString` — *not* the tap
         //      object's `kAudioTapPropertyUID`. Passing the wrong one makes the
         //      aggregate accept the tap but deliver only zeros.
-        let mainSubDevice = try Self.systemDefaultOutput()
-        let mainSubDeviceUID = mainSubDevice.uid
         let aggregateUID = "app.lurar.Lurar.aggregate.\(UUID().uuidString)"
         let aggregateDescription: [String: Any] = [
             kAudioAggregateDeviceNameKey as String: "Lurar System Tap (private)",
@@ -209,6 +241,8 @@ final class ProcessTapInput {
     private func teardownTapAndAggregate() throws {
         tappedProcessObjects = []
         tapBufferStartIndex = 0
+        leftChannel = 0
+        rightChannel = 1
         if deviceID != 0 {
             let status = AudioHardwareDestroyAggregateDevice(deviceID)
             if status != noErr {
@@ -262,13 +296,16 @@ final class ProcessTapInput {
         guard start < abl.count else { return }
         let remaining = abl.count - start
 
-        // Deinterleaved stereo tap: two single-channel buffers.
+        // Deinterleaved tap: one single-channel buffer per channel.
+        let leftIndex = start + (leftChannel < remaining ? leftChannel : 0)
+        let rightIndex = start + (rightChannel < remaining ? rightChannel : min(1, remaining - 1))
         if remaining >= 2,
            abl[start].mNumberChannels == 1,
-           abl[start + 1].mNumberChannels == 1,
-           let leftRaw = abl[start].mData,
-           let rightRaw = abl[start + 1].mData {
-            let frames = Int(abl[start].mDataByteSize) / MemoryLayout<Float>.size
+           abl[leftIndex].mNumberChannels == 1,
+           abl[rightIndex].mNumberChannels == 1,
+           let leftRaw = abl[leftIndex].mData,
+           let rightRaw = abl[rightIndex].mData {
+            let frames = Int(min(abl[leftIndex].mDataByteSize, abl[rightIndex].mDataByteSize)) / MemoryLayout<Float>.size
             guard frames > 0 else { return }
             handler(leftRaw.assumingMemoryBound(to: Float.self),
                     rightRaw.assumingMemoryBound(to: Float.self),
@@ -286,9 +323,11 @@ final class ProcessTapInput {
             guard frames > 0, frames <= scratchCapacityFrames else { return }
             let interleaved = raw.assumingMemoryBound(to: Float.self)
             if channels >= 2 {
+                let lc = leftChannel < channels ? leftChannel : 0
+                let rc = rightChannel < channels ? rightChannel : 1
                 for i in 0..<frames {
-                    l[i] = interleaved[i * channels]
-                    r[i] = interleaved[i * channels + 1]
+                    l[i] = interleaved[i * channels + lc]
+                    r[i] = interleaved[i * channels + rc]
                 }
             } else {
                 // Mono: duplicate to both channels.
@@ -322,6 +361,42 @@ final class ProcessTapInput {
         guard AudioObjectGetPropertyData(deviceID, &addr, 0, nil, &size, raw) == noErr else { return 0 }
         let list = UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self))
         return list.count
+    }
+
+    /// Channel count of each output stream of a device, in stream order.
+    private static func outputStreamChannelCounts(of deviceID: AudioDeviceID) -> [Int] {
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyStreamConfiguration,
+            mScope: kAudioObjectPropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(deviceID, &addr, 0, nil, &size) == noErr, size > 0 else { return [] }
+        let raw = UnsafeMutableRawPointer.allocate(
+            byteCount: Int(size),
+            alignment: MemoryLayout<AudioBufferList>.alignment
+        )
+        defer { raw.deallocate() }
+        guard AudioObjectGetPropertyData(deviceID, &addr, 0, nil, &size, raw) == noErr else { return [] }
+        let list = UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self))
+        return list.map { Int($0.mNumberChannels) }
+    }
+
+    /// The device's preferred stereo output pair as zero-based channel indices
+    /// (Core Audio reports them one-based, across all output streams).
+    private static func preferredStereoChannels(of deviceID: AudioDeviceID) -> (left: Int, right: Int)? {
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyPreferredChannelsForStereo,
+            mScope: kAudioObjectPropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var channels: [UInt32] = [0, 0]
+        var size = UInt32(MemoryLayout<UInt32>.size * 2)
+        let status = channels.withUnsafeMutableBytes { buf in
+            AudioObjectGetPropertyData(deviceID, &addr, 0, nil, &size, buf.baseAddress!)
+        }
+        guard status == noErr, channels[0] >= 1, channels[1] >= 1 else { return nil }
+        return (Int(channels[0]) - 1, Int(channels[1]) - 1)
     }
 
     private static func systemDefaultOutput() throws -> (id: AudioDeviceID, uid: String) {
