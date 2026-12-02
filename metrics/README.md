@@ -10,7 +10,7 @@ an install.
 
 `scripts/collect-metrics.sh` queries the GitHub API for every release and its
 DMG download counts. The [`Metrics snapshot`](../.github/workflows/metrics.yml)
-workflow runs it **weekly** (and on demand) and appends the numbers to CSV files
+workflow runs it **daily** (and on demand) and appends the numbers to CSV files
 on a dedicated **`metrics` branch**.
 
 The data lives on its own branch — not `main` — so it stays decoupled from the
@@ -47,11 +47,11 @@ The last two columns are **optional** and come from the Cloudflare appcast
 counter (see below). They stay blank until it's deployed and the secrets are
 set — download metrics work fine without them.
 
-GitHub stores only the cumulative total, so the **trend** is the week-over-week
-*difference* between rows. Open either CSV in Sheets/Excel and chart
-`new_install_downloads` over `snapshot_date` to see adoption over time. Because
-the snapshot runs weekly, `update_checks_7d` is already a clean per-week
-active-use figure — chart it directly.
+GitHub stores only the cumulative total, so the **trend** is the day-over-day
+(or week-over-week) *difference* between rows. Open either CSV in Sheets/Excel
+and chart `new_install_downloads` over `snapshot_date` to see adoption over
+time. `update_checks_7d` and `site_page_views_7d` are trailing 7-day windows,
+so each daily row is already a smoothed per-week figure — chart them directly.
 
 ## Folding in the active-install heartbeat (optional)
 
