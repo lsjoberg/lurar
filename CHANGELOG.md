@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/lsjoberg/lurar/compare/v0.11.2...v0.12.0) (2026-12-02)
+
+
+### Features
+
+* **metrics:** collect lurar.app page views from Cloudflare zone analytics ([516a373](https://github.com/lsjoberg/lurar/commit/516a3731f7013b4a8fe3f85d99093b149e534819))
+
 ## [0.11.2](https://github.com/lsjoberg/lurar/compare/v0.11.1...v0.11.2) (2026-11-30)
 
 
