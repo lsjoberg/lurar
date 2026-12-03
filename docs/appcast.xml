@@ -6,20 +6,20 @@
     <description>System-wide audio EQ for macOS.</description>
     <language>en</language>
     <item>
-      <title>Lurar 0.11.2</title>
-      <pubDate>Mon, 30 Nov 2026 21:17:36 +0000</pubDate>
-      <sparkle:version>35</sparkle:version>
-      <sparkle:shortVersionString>0.11.2</sparkle:shortVersionString>
+      <title>Lurar 0.12.0</title>
+      <pubDate>Thu, 03 Dec 2026 05:15:53 +0000</pubDate>
+      <sparkle:version>36</sparkle:version>
+      <sparkle:shortVersionString>0.12.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.2</sparkle:minimumSystemVersion>
-      <description><![CDATA[<h3 dir="auto">Bug Fixes</h3>
+      <description><![CDATA[<h3 dir="auto">Features</h3>
 <ul dir="auto">
-<li>tap multichannel outputs unmixed to avoid the stereo-downmix level drop (<a href="https://github.com/lsjoberg/lurar/commit/826d2fe94a28da2e2c8490c2fdc75af611156b91">826d2fe</a>), closes <a href="https://github.com/lsjoberg/lurar/issues/159" data-hovercard-type="issue" data-hovercard-url="/lsjoberg/lurar/issues/159/hovercard">#159</a></li>
-</ul><p style="margin-top:1.5em;font-size:0.9em"><a href="https://github.com/lsjoberg/lurar/releases/tag/v0.11.2">View full release on GitHub →</a></p>]]></description>
+<li><strong>metrics:</strong> collect lurar.app page views from Cloudflare zone analytics (<a href="https://github.com/lsjoberg/lurar/commit/516a3731f7013b4a8fe3f85d99093b149e534819">516a373</a>)</li>
+</ul><p style="margin-top:1.5em;font-size:0.9em"><a href="https://github.com/lsjoberg/lurar/releases/tag/v0.12.0">View full release on GitHub →</a></p>]]></description>
       <enclosure
-        url="https://github.com/lsjoberg/lurar/releases/download/v0.11.2/Lurar-0.11.2.dmg"
-        length="2682587"
+        url="https://github.com/lsjoberg/lurar/releases/download/v0.12.0/Lurar-0.12.0.dmg"
+        length="2682526"
         type="application/octet-stream"
-        sparkle:edSignature="k3rMSIJuSPEN8iHXBeWDMJOWGqqCO60XWqLQNFe75M+RSIXwhRAOzBkKBe+dpSmxzUbkvPiKcY6KDgHqAtpeCw==" />
+        sparkle:edSignature="I5JSRnCRzx4S/nEd9BWQPAC5dCeS9KD73hHkzndK6k9j7m82tdBbrCbwIwvpZUMqmfUZrK6Gr78LQ/zQ018hCQ==" />
     </item>
   </channel>
 </rss>
